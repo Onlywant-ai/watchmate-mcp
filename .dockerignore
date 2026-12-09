@@ -1,0 +1,4 @@
+*
+!requirements.txt
+!watchmate_mcp/
+**/__pycache__

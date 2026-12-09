@@ -1,0 +1,16 @@
+[project]
+name = "watchmate-mcp"
+version = "0.1.0"
+description = "와치메이트 하원 빈칸 계산 MCP 서버 (Streamable HTTP)"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.3,<3",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
