@@ -153,7 +153,7 @@ def build_server() -> MCPServer:
         name="watchmate",
         title="와치메이트 하원 빈칸 계산",
         instructions="하원 시간표의 빈칸을 계산하는 도구 하나(find_pickup_gaps)를 제공한다.",
-        version="0.1.0",
+        version="0.2.0",
     )
     server.tool(
         name="find_pickup_gaps",

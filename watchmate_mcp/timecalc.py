@@ -238,10 +238,6 @@ class DayResult:
             f" + 빈칸 {self.gap_minutes}분"
         )
 
-    @property
-    def check_short(self) -> str:
-        return f"{self.need_minutes} = {self.confirmed_minutes} + {self.gap_minutes}"
-
 
 def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
     merged: list[tuple[int, int]] = []

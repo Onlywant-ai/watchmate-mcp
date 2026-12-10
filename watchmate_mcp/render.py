@@ -28,13 +28,41 @@ def _short_note(note: str) -> str:
 
 
 def _waiting_label(slot: Slot) -> str:
-    status = "확정 후보" if slot.status == STATUS_CANDIDATE else "대기"
-    text = f"{slot.person} {status}"
+    text = " ".join(slot.person.split())
     if slot.timed:
         text += f" {_span(slot.start, slot.end)}"
     if slot.note:
         text += f' "{_short_note(slot.note)}"'
     return text
+
+
+def _time_line(day: DayResult) -> str:
+    text = f"하원 {hhmm(day.pickup)} → 본인 도착 {hhmm(day.arrival)}"
+    return f"{text} ({day.arrival_basis})" if day.arrival_basis else text
+
+
+def _people_lines(days: list[DayResult], with_day: bool) -> list[str]:
+    """표에 세지 않은 사람들. 표를 짧게 두려고 표 아래에 상태별로 한 줄씩 쓴다."""
+    groups: dict[str, list[str]] = {"대기": [], "확정 후보": [], "불가": []}
+    for d in days:
+        pre = f"{d.short} " if with_day else ""
+        for w in d.pending:
+            key = "확정 후보" if w.status == STATUS_CANDIDATE else "대기"
+            groups[key].append(pre + _waiting_label(w))
+        groups["불가"] += [pre + _cell(u.person) for u in d.unavailable]
+    return [f"{k}: " + ", ".join(dict.fromkeys(v)) for k, v in groups.items() if v]
+
+
+def _rows(day: DayResult) -> list[tuple[str, str]]:
+    """(시간, 맡는 사람) 줄. 교대 근무 앱처럼 빈칸도 같은 목록의 한 줄로 넣는다."""
+    if day.need_minutes == 0:
+        return [(hhmm(day.pickup), "본인")]
+    rows = [(c.start, c.end, _span(c.start, c.end), _cell(c.person)) for c in day.confirmed]
+    rows += [
+        (g.start, g.end, f"**{_span(g.start, g.end)}**", f"**빈칸 {duration_text(g.minutes)}**")
+        for g in day.gaps
+    ]
+    return [(when, who) for _, _, when, who in sorted(rows, key=lambda row: row[:2])]
 
 
 def _gap_summary(day: DayResult) -> str:
@@ -99,35 +127,11 @@ def render_day(day: DayResult) -> str:
             parts.append("\n".join(footer))
         return "\n\n".join(parts)
 
-    rows: list[tuple[int, int, str]] = []
-    for c in day.confirmed:
-        rows.append((c.start, c.end, f"| {_span(c.start, c.end)} | {_cell(c.person)} | 확정 |"))
-    for g in day.gaps:
-        who = "없음"
-        if g.pending_people:
-            who += " (" + ", ".join(_waiting_label(w) for w in g.pending_people) + ")"
-        rows.append(
-            (g.start, g.end,
-             f"| {_span(g.start, g.end)} | {_cell(who)} | **빈칸 {duration_text(g.minutes)}** |")
-        )
-    rows.sort(key=lambda r: (r[0], r[1]))
-
-    arrival = "도착"
-    if day.arrival_basis:
-        arrival += f" ({day.arrival_basis})"
-    table = [
-        "| 시간 | 누가 | 상태 |",
-        "|---|---|---|",
-        f"| {hhmm(day.pickup)} | - | 하원 |",
-        *[r[2] for r in rows],
-        f"| {hhmm(day.arrival)} | 본인 | {arrival} |",
-    ]
+    parts[0] += "\n" + _time_line(day)
+    table = ["| 시간 | 맡는 사람 |", "|---|---|"]
+    table += [f"| {when} | {who} |" for when, who in _rows(day)]
     parts.append("\n".join(table))
-
-    extra = [f"검산: {day.check_text}"]
-    if day.unavailable:
-        extra.append("불가: " + ", ".join(dict.fromkeys(_cell(u.person) for u in day.unavailable)))
-    parts.append("\n".join(extra))
+    parts.append("\n".join([*_people_lines([day], with_day=False), f"검산: {day.check_text}"]))
 
     parts.extend(_message_blocks([day], with_day=False))
     footer = _footer([day])
@@ -144,34 +148,24 @@ def render_week(days: list[DayResult], period: str | None) -> str:
     summary = "빈칸 없음" if gap_count == 0 else f"빈칸 {gap_count}곳, 총 {duration_text(gap_total)}"
     parts = [f"**{title}** · {summary}"]
 
-    table = [
-        "| 요일 | 하원 → 본인 도착 | 맡는 사람 | 빈칸 | 검산(분) |",
-        "|---|---|---|---|---|",
-    ]
+    # 하원·도착 시각은 제목 아래에 한 번만 쓴다. 요일마다 다르면 같은 요일끼리 묶는다
+    times: dict[str, list[str]] = {}
     for d in done:
-        span = f"{hhmm(d.pickup)} → {hhmm(d.arrival)}"
-        people = list(dict.fromkeys(c.person for c in d.confirmed))
-        waiting = [_waiting_label(w) for w in d.pending]
-        who = ", ".join(people) if people else "-"
-        if waiting:
-            who += " (" + ", ".join(waiting) + ")"
-        if d.need_minutes == 0:
-            who, gaps = "본인", "없음"
-        elif d.gaps:
-            gaps = ", ".join(
-                f"**{_span(g.start, g.end)} ({duration_text(g.minutes)})**" for g in d.gaps
-            )
-        else:
-            gaps = "없음"
-        table.append(f"| {_cell(d.short)} | {span} | {_cell(who)} | {gaps} | {d.check_short} |")
+        times.setdefault(_time_line(d), []).append(d.short)
+    for text, names in times.items():
+        parts[0] += "\n" + (text if len(times) == 1 else f"{'·'.join(names)} {text}")
+
+    table = ["| 요일 | 시간 | 맡는 사람 |", "|---|---|---|"]
+    for d in done:
+        for i, (when, who) in enumerate(_rows(d)):
+            table.append(f"| {'' if i else _cell(d.short)} | {when} | {who} |")
     parts.append("\n".join(table))
     need = sum(d.need_minutes for d in done)
     conf = sum(d.confirmed_minutes for d in done)
-    unavailable = list(dict.fromkeys(f"{d.short} {_cell(u.person)}" for d in done for u in d.unavailable))
-    check = [f"검산 합계: 필요 {need}분 = 확정 {conf}분 + 빈칸 {gap_total}분"]
-    if unavailable:
-        check.append("불가: " + ", ".join(unavailable))
-    parts.append("\n".join(check))
+    parts.append("\n".join([
+        *_people_lines(done, with_day=True),
+        f"검산 합계: 필요 {need}분 = 확정 {conf}분 + 빈칸 {gap_total}분",
+    ]))
 
     parts.extend(_message_blocks(done, with_day=True))
     footer = _footer(days)

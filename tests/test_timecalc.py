@@ -85,7 +85,9 @@ def test_1b_demo_pending_makes_gap():
     assert d.check_text == "필요 60분 = 확정 40분 + 빈칸 20분"
     md = render([d])
     assert "**화요일 하원 시간표** · 빈칸 1곳, 20분" in md
-    assert "| 16:10-16:30 | 없음 (나 보호자 대기 16:10-16:30 \"아마 갈 수 있어\") | **빈칸 20분** |" in md
+    assert "하원 15:30 → 본인 도착 16:30" in md
+    assert "| 15:30-16:10 | 가 보호자 |\n| **16:10-16:30** | **빈칸 20분** |" in md
+    assert "대기: 나 보호자 16:10-16:30 \"아마 갈 수 있어\"" in md
     assert "> 혹시 오후 4시 10분부터 20분만 더 맡아주실 수 있을까요?" in md
     assert "~" not in md
 
@@ -119,7 +121,7 @@ def test_3c_candidate_not_counted():
     ])
     assert d.gap_minutes == 60
     md = render([d])
-    assert "할머니 확정 후보" in md
+    assert "확정 후보: 할머니 15:30-16:30" in md
     assert "할머니 답이 확실해지면" in md
 
 
@@ -207,8 +209,11 @@ def test_10_week_summary():
     days.insert(3, compute_day("목", "15:30", "16:30"))
     md = render(days, "다음 주")
     assert md.startswith("**다음 주 하원 시간표** · 빈칸 2곳, 총 1시간 20분")
-    assert "| 목 | 15:30 → 16:30 | - | **15:30-16:30 (1시간)** | 60 = 0 + 60 |" in md
-    assert "| 화 | 15:30 → 16:30 | 가 보호자 (나 보호자 대기 16:10-16:30 \"아마 갈 수 있어\") | **16:10-16:30 (20분)** | 60 = 40 + 20 |" in md
+    assert "하원 15:30 → 본인 도착 16:30" in md
+    assert "| 월 | 15:30-16:30 | 할머니 |" in md
+    assert "| 목 | **15:30-16:30** | **빈칸 1시간** |" in md
+    assert "| 화 | 15:30-16:10 | 가 보호자 |\n|  | **16:10-16:30** | **빈칸 20분** |" in md
+    assert "대기: 화 나 보호자 16:10-16:30 \"아마 갈 수 있어\"" in md
     assert "검산 합계: 필요 300분 = 확정 220분 + 빈칸 80분" in md
     assert "목 15:30-16:30 · 받는 사람을 골라 주세요" in md
     assert "화 16:10-16:30 · 가 보호자에게 보낼 문장" in md
@@ -337,6 +342,16 @@ def test_later_answer_overrides_same_time():
     assert d.gaps[0].pending_people[0].note == "4시 이후는 모르겠어"
 
 
+def test_week_with_different_times_groups_days():
+    md = render([
+        compute_day("월", "15:30", "16:30", slots=[slot("할머니", "확정", "15:30", "16:30")]),
+        compute_day("목", "14:00", "16:30", slots=[slot("다 보호자", "불가")]),
+    ])
+    assert "월 하원 15:30 → 본인 도착 16:30\n목 하원 14:00 → 본인 도착 16:30" in md
+    assert "| 목 | **14:00-16:30** | **빈칸 2시간 30분** |" in md
+    assert "불가: 목 다 보호자" in md
+
+
 def test_missing_travel_time_is_not_guessed():
     d = compute_day("화", "15:30", parent_free_at="15:30")
     assert d.skipped_reason and "이동 시간" in d.skipped_reason
@@ -394,7 +409,8 @@ def test_note_with_line_breaks_does_not_split_rows():
     d = compute_day('화', '15:30', '16:30', slots=[slot('가 보호자', '대기', '15:30', '16:30', note)])
     md = render([d])
     table = [line for line in md.splitlines() if line.startswith('|')]
-    assert len(table) == 5  # 머리, 구분선, 하원, 빈칸, 도착
+    assert len(table) == 3  # 머리, 구분선, 빈칸
+    assert '대기: 가 보호자 15:30-16:30 "음 아마 될 듯"' in md.splitlines()
     assert chr(13) not in md
 
 
